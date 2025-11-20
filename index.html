@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Divisore di Spese Gruppo Condiviso</title>
+    <style>
+        /* Stili CSS di base per l'usabilità */
+        body { font-family: Arial, sans-serif; margin: 20px; background-color: #f4f4f4; }
+        .container { max-width: 650px; margin: auto; padding: 20px; background: white; border-radius: 8px; box-shadow: 0 0 15px rgba(0,0,0,0.1); }
+        input, select, button { padding: 10px; margin-bottom: 10px; width: 100%; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; }
+        button { background-color: #007bff; color: white; cursor: pointer; border: none; transition: background-color 0.3s; }
+        button:hover { background-color: #0056b3; }
+        h1, h2, h3 { border-bottom: 2px solid #eee; padding-bottom: 5px; margin-top: 20px; }
+        .spesa-item { border: 1px solid #ddd; padding: 10px; margin-top: 5px; background: #f9f9f9; border-radius: 4px; font-size: 0.9em; overflow: hidden; }
+        .risultati p { font-weight: bold; margin: 5px 0; padding: 5px; border-radius: 4px; }
+        .debito { color: #cc0000; background-color: #ffeeee; }
+        .credito { color: #008000; background-color: #eeffee; }
+        #lista-amici-attuali span { display: inline-block; margin-right: 15px; background: #e9ecef; padding: 5px 10px; border-radius: 4px; margin-top: 5px; }
+        #lista-partecipanti-checkboxes div { display: inline-block; margin-right: 15px; }
+        #share-url-display { cursor: pointer; color: #007bff; text-decoration: underline; font-weight: normal; }
+    </style>
+
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+</head>
+<body>
+    <div class="container">
+        <h1>Divisore di Spese Gruppo 💰</h1>
+
+        <div id="gestione-gruppo">
+            <h2>Gestione Gruppo</h2>
+            
+            <div style="display: flex; gap: 10px; margin-bottom: 10px; flex-wrap: wrap;">
+                <input type="text" id="group-id-input" placeholder="Codice Gruppo (es. 'ViaggioRoma')" style="flex-grow: 1;">
+                <button onclick="cambiaGruppo()" style="width: auto;">Carica/Crea</button>
+            </div>
+            
+            <button onclick="generaChiaveUnica()" style="background-color: #28a745; margin-bottom: 15px;">
+                ✨ Crea una Chiave Unica Casuale
+            </button>
+            
+            <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+                <div>
+                    <p style="margin-top: 0;">Gruppo Attuale: <strong id="current-group-display">Nessuno</strong></p>
+                    <p id="share-url-container" style="font-size: 0.9em; margin-top: 5px; display: none;">
+                        Link Condivisibile: <span id="share-url-display"></span>
+                    </p>
+                </div>
+                <button id="elimina-gruppo-btn" onclick="eliminaGruppo()" style="width: auto; background-color: #dc3545; display: none;">
+                    ❌ Cancella Gruppo
+                </button>
+            </div>
+            <hr>
+        </div>
+
+        <div id="configurazione-amici" style="display: none;">
+            <h3>Configura Membri e Famiglie</h3>
+            <div style="display: flex; gap: 10px; margin-bottom: 10px; flex-wrap: wrap;">
+                <input type="text" id="nuovo-amico-input" placeholder="Nome Nuovo Membro" style="flex-grow: 1;">
+                
+                <select id="dipende-da-select" style="width: auto; min-width: 150px;">
+                    <option value="">(Nessun Capo Famiglia)</option>
+                </select>
+                
+                <button onclick="aggiungiAmico()" style="width: auto;">Aggiungi</button>
+            </div>
+            
+            <h4>Membri nel Gruppo:</h4>
+            <div id="lista-amici-attuali"></div>
+            <hr>
+        </div>
+
+        <div id="aggiungi-spesa-sezione" style="display: none;">
+            <h2>Aggiungi una Spesa</h2>
+            <input type="text" id="descrizione" placeholder="Descrizione della spesa (es. "Affitto Casa")">
+            <input type="number" id="importo" placeholder="Importo (€)" min="0.01" step="0.01">
+            <label for="pagante">Pagato da (Capo Famiglia o Membro Indipendente):</label>
+            <select id="pagante"></select>
+
+            <h3>Partecipanti (Seleziona chi ha partecipato alla spesa)</h3>
+            <div id="lista-partecipanti-checkboxes"></div>
+            
+            <button onclick="aggiungiSpesa()">Aggiungi Spesa</button>
+            <hr>
+        </div>
+
+        <div id="visualizzazione-spese" style="display: none;">
+            <h2>Spese Registrate</h2>
+            <div id="lista-spese"></div>
+
+            <h2>Saldi Finali</h2>
+            <div id="risultati" class="risultati"></div>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 🚨 IMPORTANTE: INCOLLA QUI LA TUA CONFIGURAZIONE FIREBASE 🚨
+        // =========================================================================
+        const firebaseConfig = {
+			  apiKey: "AIzaSyBOPOfsWiRoXb1D6kxCcDZHHRhRZkVuo34",
+			  authDomain: "spese2-13576.firebaseapp.com",
+			  projectId: "spese2-13576",
+			  storageBucket: "spese2-13576.firebasestorage.app",
+			  messagingSenderId: "130026187793",
+			  appId: "1:130026187793:web:34e37039ad278941f115b0"
+        };
+        // =========================================================================
+
+        // Inizializzazione Firebase
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+        
+        const gruppiCollection = db.collection("gruppi");
+        const speseCollection = db.collection("spese");
+
+        let currentGroupId = null;
+        let amici = []; // Array di oggetti: {nome, dipendeDa, id}
+        let spese = []; // Array di oggetti spesa: {id, importo, pagante, partecipanti...}
+        let groupUnsubscribe = null;
+        let expensesUnsubscribe = null;
+
+        // =========================================================================
+        // A. INIZIALIZZAZIONE, GESTIONE URL E GRUPPO
+        // =========================================================================
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const urlParams = new URLSearchParams(window.location.search);
+            const urlGroupId = urlParams.get('group'); 
+
+            let initialGroupId = '';
+
+            if (urlGroupId) {
+                initialGroupId = urlGroupId;
+            } else {
+                initialGroupId = localStorage.getItem('lastGroupId') || '';
+            }
+
+            if (initialGroupId) {
+                document.getElementById('group-id-input').value = initialGroupId;
+                cambiaGruppo();
+            }
+        });
+
+        function generaChiaveUnica() {
+            // Genera un ID sicuro di 8 caratteri alfanumerici casuali.
+            const randomBytes = new Uint8Array(8); 
+            window.crypto.getRandomValues(randomBytes);
+            
+            let base64String = btoa(String.fromCharCode.apply(null, randomBytes))
+                .replace(/\+/g, '-') 
+                .replace(/\//g, '_') 
+                .replace(/=/g, '');  
+            
+            const uniqueKey = 'Gruppo-' + base64String.substring(0, 8); 
+
+            document.getElementById('group-id-input').value = uniqueKey;
+            cambiaGruppo();
+        }
+
+        function cambiaGruppo() {
+            const input = document.getElementById('group-id-input');
+            const newId = input.value.trim();
+
+            if (!newId || newId === currentGroupId) return;
+
+            if (groupUnsubscribe) groupUnsubscribe();
+            if (expensesUnsubscribe) expensesUnsubscribe();
+            
+            currentGroupId = newId;
+            localStorage.setItem('lastGroupId', newId);
+            document.getElementById('current-group-display').textContent = newId;
+            document.getElementById('configurazione-amici').style.display = 'block';
+            document.getElementById('aggiungi-spesa-sezione').style.display = 'block';
+            document.getElementById('visualizzazione-spese').style.display = 'block';
+            document.getElementById('elimina-gruppo-btn').style.display = 'block';
+
+            // Generazione e Visualizzazione dell'URL Condivisibile
+            const baseUrl = window.location.origin + window.location.pathname;
+            const shareUrl = `${baseUrl}?group=${encodeURIComponent(currentGroupId)}`;
+
+            const urlDisplay = document.getElementById('share-url-display');
+            const urlContainer = document.getElementById('share-url-container');
+            
+            urlDisplay.textContent = shareUrl;
+            urlContainer.style.display = 'block';
+
+            urlDisplay.onclick = () => {
+                navigator.clipboard.writeText(shareUrl)
+                    .then(() => {
+                        const originalText = urlDisplay.textContent;
+                        urlDisplay.textContent = 'Copiato!';
+                        setTimeout(() => {
+                            urlDisplay.textContent = originalText;
+                        }, 1500);
+                    });
+            };
+
+            // Avvia l'ascolto per il nuovo gruppo
+            ascoltaAggiornamentiAmici();
+            ascoltaAggiornamentiFirestore();
+
+            // Controlla e crea il documento del gruppo se non esiste
+            gruppiCollection.doc(currentGroupId).get().then(doc => {
+                if (!doc.exists) {
+                    gruppiCollection.doc(currentGroupId).set({
+                        nome: newId,
+                        membri: []
+                    });
+                }
+            });
+        }
+
+        // =========================================================================
+        // B. LOGICA DI GESTIONE FAMIGLIE / MEMBRI
+        // =========================================================================
+
+        function ascoltaAggiornamentiAmici() {
+            groupUnsubscribe = gruppiCollection.doc(currentGroupId).onSnapshot(doc => {
+                if (doc.exists) {
+                    // Amici è ora un array di oggetti: {nome, dipendeDa, id}
+                    amici = doc.data().membri || []; 
+                    
+                    popolaDropdownPagante();
+                    visualizzaListaAmiciConfigurabile();
+                    popolaPartecipantiCheckboxes(); 
+                    popolaDipendeDaSelect(); 
+                    
+                    calcolaSaldi();
+                }
+            });
+        }
+		// Funzione per reimpostare tutti i checkbox dei partecipanti
+		function resetPartecipantiCheckboxes() {
+			amici.forEach(membro => {
+				const checkbox = document.getElementById(`partecipante-${membro.nome}`);
+				if (checkbox) {
+					checkbox.checked = true;
+				}
+			});
+		}		
+
+        function popolaDropdownPagante() {
+            const selectPagante = document.getElementById('pagante');
+            selectPagante.innerHTML = '';
+            
+            // Solo i membri indipendenti possono pagare (o chiunque, se lo si desidera)
+            // Per semplicità, permettiamo a tutti di pagare, ma i dipendenti pagano a nome del capo
+            amici.forEach(membro => {
+                const option = document.createElement('option');
+                option.value = membro.nome;
+                
+                let info = '';
+                if (membro.dipendeDa) {
+                    info = ` (a carico di ${membro.dipendeDa})`;
+                }
+                
+                option.textContent = membro.nome + info;
+                selectPagante.appendChild(option);
+            });
+        }
+
+        function popolaDipendeDaSelect() {
+            const select = document.getElementById('dipende-da-select');
+            select.innerHTML = '<option value="">(Nessun Capo Famiglia)</option>';
+            
+            // Permetti di selezionare solo i membri che non dipendono da nessuno come Capofamiglia
+            amici.filter(m => !m.dipendeDa).forEach(membro => {
+                const option = document.createElement('option');
+                option.value = membro.nome;
+                option.textContent = membro.nome;
+                select.appendChild(option);
+            });
+        }
+
+        function popolaPartecipantiCheckboxes() {
+            const listaDiv = document.getElementById('lista-partecipanti-checkboxes');
+            listaDiv.innerHTML = '';
+            
+            if (amici.length === 0) {
+                listaDiv.innerHTML = 'Aggiungi membri nel pannello Configura Amici.';
+                return;
+            }
+
+            amici.forEach(membro => {
+                const nome = membro.nome;
+                const infoDipendenza = membro.dipendeDa ? ` (a carico di ${membro.dipendeDa})` : '';
+
+                listaDiv.innerHTML += `
+                    <div style="margin-bottom: 5px;">
+                        <input type="checkbox" id="partecipante-${nome}" value="${nome}" checked>
+                        <label for="partecipante-${nome}">${nome}${infoDipendenza}</label>
+                    </div>
+                `;
+            });
+        }
+
+        function aggiungiAmico() {
+            if (!currentGroupId) return alert("Seleziona un gruppo prima!");
+            const input = document.getElementById('nuovo-amico-input');
+            const dipendeDaSelect = document.getElementById('dipende-da-select');
+            
+            const nome = input.value.trim();
+            const dipendeDa = dipendeDaSelect.value || null;
+            
+            if (nome && !amici.some(m => m.nome === nome)) {
+                
+                const nuovoMembro = {
+                    nome: nome,
+                    dipendeDa: dipendeDa,
+                    // ID locale per gestire la rimozione nell'array Firestore
+                    id: Date.now().toString() 
+                };
+
+                gruppiCollection.doc(currentGroupId).update({
+                    membri: firebase.firestore.FieldValue.arrayUnion(nuovoMembro)
+                }).then(() => {
+                    input.value = '';
+                    dipendeDaSelect.value = '';
+                });
+            } else if (amici.some(m => m.nome === nome)) {
+                alert("Questo nome è già presente nel gruppo.");
+            }
+        }
+
+        function rimuoviAmico(idMembro) {
+            if (!currentGroupId) return;
+            
+            if (confirm(`Sei sicuro di voler rimuovere questo membro?`)) {
+                const membroDaRimuovere = amici.find(m => m.id === idMembro);
+                if (!membroDaRimuovere) return;
+                
+                // Rimuove tutti i dipendenti da questo membro prima di rimuoverlo (opzionale: pulizia)
+                let nuovaListaAmici = amici.filter(m => m.id !== idMembro && m.dipendeDa !== membroDaRimuovere.nome);
+
+                // Aggiorna Firestore con la lista completa
+                gruppiCollection.doc(currentGroupId).update({
+                    membri: nuovaListaAmici
+                }).catch(error => {
+                    console.error("Errore rimuovendo membro:", error);
+                });
+            }
+        }
+
+        function visualizzaListaAmiciConfigurabile() {
+            const listaDiv = document.getElementById('lista-amici-attuali');
+            listaDiv.innerHTML = amici.map(m => {
+                const dipendenzaStr = m.dipendeDa ? `(A carico di: ${m.dipendeDa})` : '(Indipendente)';
+                return `
+                    <span>
+                        ${m.nome} ${dipendenzaStr}
+                        <button onclick="rimuoviAmico('${m.id}')" style="width: auto; margin-left: 10px; background-color: #dc3545;">Rimuovi</button>
+                    </span>
+                `;
+            }).join('');
+        }
+
+        // =========================================================================
+        // C. LOGICA DI SPESE E CANCELLAZIONE
+        // =========================================================================
+
+        function ascoltaAggiornamentiFirestore() {
+            if (!currentGroupId) return;
+
+            expensesUnsubscribe = speseCollection.where("groupId", "==", currentGroupId)
+                .onSnapshot(snapshot => {
+                    let tempSpese = [];
+                    snapshot.forEach(doc => {
+                        tempSpese.push({ id: doc.id, ...doc.data() }); 
+                    });
+
+                    // Ordiniamo i dati in JavaScript per data
+                    spese = tempSpese.sort((a, b) => {
+                        const timeA = a.timestamp ? a.timestamp.seconds : 0;
+                        const timeB = b.timestamp ? b.timestamp.seconds : 0;
+                        return timeB - timeA; 
+                    });
+                    
+                    visualizzaSpese();
+                    calcolaSaldi();
+                }, error => {
+                    console.error("ERRORE NELL'ASCOLTO FIRESTORE:", error);
+                    spese = [];
+                    visualizzaSpese();
+                    calcolaSaldi(); 
+                });
+        }
+
+		function aggiungiSpesa() {
+			if (!currentGroupId) { alert("Seleziona o crea un gruppo prima!"); return; }
+			if (amici.length === 0) { alert("Aggiungi almeno un membro al gruppo."); return; }
+
+			const descrizione = document.getElementById('descrizione').value;
+			const importoInput = document.getElementById('importo');
+			const importo = parseFloat(importoInput.value);
+			const pagante = document.getElementById('pagante').value;
+			
+			// ... Logica di selezione dei partecipanti ...
+			const partecipanti = [];
+			amici.forEach(membro => {
+				const checkbox = document.getElementById(`partecipante-${membro.nome}`);
+				if (checkbox && checkbox.checked) {
+					partecipanti.push(membro.nome);
+				}
+			});
+
+			if (descrizione && importo > 0 && pagante && partecipanti.length > 0) {
+				const nuovaSpesa = {
+					descrizione: descrizione,
+					importo: importo,
+					pagante: pagante,
+					groupId: currentGroupId,
+					partecipanti: partecipanti, 
+					timestamp: firebase.firestore.FieldValue.serverTimestamp()
+				};
+				
+				speseCollection.add(nuovaSpesa)
+					.then(() => {
+						// Pulizia del form (già presente)
+						document.getElementById('descrizione').value = '';
+						importoInput.value = '';
+
+						// 🌟 NUOVA CHIAMATA PER IL RESET DEI CHECKBOX 🌟
+						resetPartecipantiCheckboxes(); 
+
+						// Imposta il focus sul campo descrizione per facilitare il prossimo inserimento
+						document.getElementById('descrizione').focus(); 
+					})
+					.catch((error) => {
+						console.error("Errore nell'aggiungere la spesa:", error);
+						alert("Errore nel salvataggio su Firebase. Controlla le regole di sicurezza.");
+					});
+			} else {
+				alert('Per favore, inserisci tutti i dati validi e seleziona almeno un partecipante.');
+			}
+		}
+
+        function eliminaSpesa(spesaId) {
+            if (!currentGroupId) return;
+            
+            if (confirm("Sei sicuro di voler eliminare questa spesa?")) {
+                speseCollection.doc(spesaId).delete()
+                    .then(() => {
+                        console.log("Spesa eliminata con successo:", spesaId);
+                    })
+                    .catch(error => {
+                        console.error("Errore nell'eliminare la spesa:", error);
+                        alert("Errore nell'eliminazione della spesa.");
+                    });
+            }
+        }
+
+        function visualizzaSpese() {
+            const listaDiv = document.getElementById('lista-spese');
+            listaDiv.innerHTML = '';
+            
+            if (spese.length === 0) {
+                listaDiv.innerHTML = '<p>Nessuna spesa registrata per questo gruppo.</p>';
+                return;
+            }
+            
+            spese.forEach(s => {
+                const dataObj = s.timestamp ? new Date(s.timestamp.seconds * 1000) : new Date();
+                const dataStr = dataObj.toLocaleDateString();
+                const partecipantiStr = s.partecipanti ? s.partecipanti.join(', ') : 'Tutti';
+                
+                listaDiv.innerHTML += `<div class="spesa-item">
+                    <button onclick="eliminaSpesa('${s.id}')" 
+                            style="width: auto; margin-right: 10px; background-color: #dc3545; float: right;">
+                        X
+                    </button>
+                    [${dataStr}] <strong>${s.descrizione}</strong>: ${s.importo.toFixed(2)}€ 
+                    (Pagato da: ${s.pagante}. Partecipanti: ${partecipantiStr})
+                </div>`;
+            });
+        }
+        
+        // =========================================================================
+        // D. LOGICA DI CANCELLAZIONE GRUPPO E CALCOLO SALDI FAMIGLIE
+        // =========================================================================
+
+        function eliminaGruppo() {
+            if (!currentGroupId) { alert("Nessun gruppo è attualmente selezionato."); return; }
+            
+            const confirmMsg = `Sei sicuro di voler ELIMINARE PERMANENTEMENTE il gruppo '${currentGroupId}'? Questo eliminerà TUTTE le spese e la lista membri ad esso associate.`;
+            
+            if (confirm(confirmMsg)) {
+                gruppiCollection.doc(currentGroupId).delete()
+                    .then(() => {
+                        return speseCollection.where("groupId", "==", currentGroupId).get();
+                    })
+                    .then(querySnapshot => {
+                        const batch = db.batch(); 
+                        querySnapshot.docs.forEach(doc => {
+                            batch.delete(doc.ref);
+                        });
+                        return batch.commit();
+                    })
+                    .then(() => {
+                        alert(`Il gruppo '${currentGroupId}' e tutte le sue spese sono stati eliminati.`);
+                        currentGroupId = null;
+                        localStorage.removeItem('lastGroupId');
+                        window.location.reload(); 
+                    })
+                    .catch(error => {
+                        console.error("Errore durante l'eliminazione del gruppo:", error);
+                        alert("Si è verificato un errore durante l'eliminazione del gruppo.");
+                    });
+            }
+        }
+
+        function creaMappaFamiglie() {
+            const capifamigliaUnita = {}; // { 'Alice': 1, 'Bob': 2, ... }
+            const dipendentiMap = {};     // { 'FiglioAlice': 'Alice', 'MaritoBob': 'Bob', ... }
+            const tuttiINomi = new Set(amici.map(m => m.nome)); // Per controllo validità nomi
+
+            // Fase 1: Inizializza le unità e la mappatura dei dipendenti
+            amici.forEach(membro => {
+                if (!membro.dipendeDa) {
+                    capifamigliaUnita[membro.nome] = 1; 
+                } else {
+                    // Controlla che il Capofamiglia esista
+                    if(tuttiINomi.has(membro.dipendeDa)) {
+                        dipendentiMap[membro.nome] = membro.dipendeDa;
+                    }
+                }
+            });
+
+            // Fase 2: Aggiunge le unità dei dipendenti ai rispettivi Capifamiglia
+            Object.values(dipendentiMap).forEach(capoNome => {
+                if (capifamigliaUnita.hasOwnProperty(capoNome)) {
+                    capifamigliaUnita[capoNome]++; 
+                }
+            });
+
+            return { capifamigliaUnita, dipendentiMap };
+        }
+
+	function calcolaSaldi() {
+		const risultatiDiv = document.getElementById('risultati');
+		risultatiDiv.innerHTML = ''; 
+
+		if (amici.length === 0) {
+			risultatiDiv.innerHTML = '<p>Aggiungi membri per calcolare i saldi.</p>';
+			return;
+		}
+		
+		// capifamigliaUnita: { Capo: Totale_Unità_Famiglia } (Serve per la visualizzazione e per la verifica)
+		// dipendentiMap: { Dipendente: Capo } (Serve per mappare il costo)
+		const { capifamigliaUnita, dipendentiMap } = creaMappaFamiglie();
+		
+		// Inizializza i saldi solo per i Capifamiglia/Indipendenti.
+		const saldi = {}; 
+		Object.keys(capifamigliaUnita).forEach(nome => saldi[nome] = 0);
+		
+		// Calcolo dei saldi
+		spese.forEach(s => {
+			// Mappa: { CapoName: Unità_Partecipanti_in_QUESTA_Spesa }
+			const partecipantiUnitaPerCapo = {};
+			let totaleUnitaInQuestaSpesa = 0;
+
+			// 1. Contare le singole unità che hanno partecipato, raggruppandole per Capofamiglia
+			s.partecipanti.forEach(nomeMembro => {
+				// Trova il Capofamiglia (se il membro è dipendente) o il membro stesso
+				const capo = dipendentiMap[nomeMembro] || nomeMembro; 
+
+				// Se il Capo è un membro valido che ha un saldo
+				if (saldi.hasOwnProperty(capo)) {
+					// Ogni singolo partecipante (indipendente o dipendente) conta come 1 unità.
+					// Aggiorniamo il conteggio delle unità che il Capo deve pagare per questa spesa.
+					partecipantiUnitaPerCapo[capo] = (partecipantiUnitaPerCapo[capo] || 0) + 1;
+					totaleUnitaInQuestaSpesa += 1; // Incrementa il totale generale delle quote che dividono la spesa
+				}
+			});
+			
+			// Se nessuno ha partecipato (dovrebbe essere prevenuto nel form)
+			if (totaleUnitaInQuestaSpesa === 0) return; 
+
+			// 2. Costo di una singola unità/quota per QUESTA spesa
+			const costoPerUnita = s.importo / totaleUnitaInQuestaSpesa;
+			
+			// 3. Determina il Capofamiglia del pagante
+			const paganteCapo = dipendentiMap[s.pagante] || s.pagante;
+			
+			// --- ADDEBITI E ACCREDITI ---
+			
+			// Accredita l'intero importo al Capofamiglia che ha pagato
+			if (saldi.hasOwnProperty(paganteCapo)) {
+				saldi[paganteCapo] += s.importo; 
+			}
+			
+			// Addebita il costo alle quote dei Capifamiglia coinvolti
+			Object.keys(partecipantiUnitaPerCapo).forEach(capo => {
+				// Unità dovute = solo le persone di questa famiglia che hanno partecipato
+				const unitàDovute = partecipantiUnitaPerCapo[capo]; 
+				const costoDovuto = unitàDovute * costoPerUnita;
+				
+				if (saldi.hasOwnProperty(capo)) {
+					saldi[capo] -= costoDovuto;
+				}
+			});
+		});
+
+		// Visualizzazione dei risultati
+		const membriIndipendenti = amici.filter(m => !m.dipendeDa);
+
+		membriIndipendenti.forEach(membro => {
+			const nome = membro.nome;
+			// La variabile 'unita' qui è il totale della famiglia (per display)
+			const unita = capifamigliaUnita[nome]; 
+			const saldo = saldi[nome];
+			const stato = saldo >= 0 ? 'in Credito' : 'in Debito';
+			const classe = saldo >= 0 ? 'credito' : 'debito';
+			
+			risultatiDiv.innerHTML += `<p class="${classe}">${nome} (Quote: ${unita}) è ${stato}: ${Math.abs(saldo).toFixed(2)}€</p>`;
+		});
+	}    
+</script>
+</body>
+</html>
